@@ -17,6 +17,43 @@ st.set_page_config(
 )
 
 REPO_ID = "Anl08By/Building_AI_Agents_with_CrewAI_Project"
+HF_SUBFOLDER = "saved_models_crewai"
+
+
+def safe_joblib_load(filepath):
+    try:
+        return joblib.load(filepath)
+    except Exception:
+        import joblib.numpy_pickle as jnp
+        import sklearn.tree._tree as _stree
+
+        OrigTree = _stree.Tree
+        orig_find_class = jnp.NumpyUnpickler.find_class
+
+        def patched_find_class(self, module, name):
+            if module == "sklearn.tree._tree" and name == "Tree":
+                class TreeAdapter:
+                    def __new__(cls, *args):
+                        if len(args) == 3:
+                            try:
+                                return OrigTree(*args, 1)
+                            except TypeError:
+                                return OrigTree(*args)
+                        if len(args) == 4:
+                            try:
+                                return OrigTree(*args)
+                            except TypeError:
+                                return OrigTree(*args[:3])
+                        return OrigTree(*args)
+
+                return TreeAdapter
+            return orig_find_class(self, module, name)
+
+        jnp.NumpyUnpickler.find_class = patched_find_class
+        try:
+            return joblib.load(filepath)
+        finally:
+            jnp.NumpyUnpickler.find_class = orig_find_class
 
 
 def load_keras_or_numpy_model(filepath):
@@ -88,21 +125,21 @@ def load_artifacts():
     def fetch_file(filename):
         try:
             return hf_hub_download(
-                repo_id=REPO_ID, filename=f"saved_models_crewai/{filename}"
+                repo_id=REPO_ID, subfolder=HF_SUBFOLDER, filename=filename
             )
         except Exception:
             return hf_hub_download(repo_id=REPO_ID, filename=filename)
 
-    dt_model = joblib.load(fetch_file("decision_tree_model.pkl"))
-    lr_model = joblib.load(fetch_file("logistic_regression_model.pkl"))
-    nlp_pipeline = joblib.load(fetch_file("nlp_behavior_pipeline.pkl"))
+    dt_model = safe_joblib_load(fetch_file("decision_tree_model.pkl"))
+    lr_model = safe_joblib_load(fetch_file("logistic_regression_model.pkl"))
+    nlp_pipeline = safe_joblib_load(fetch_file("nlp_behavior_pipeline.pkl"))
     ann_model = load_keras_or_numpy_model(fetch_file("ann_deep_learning_model.keras"))
-    le = joblib.load(fetch_file("label_encoder.pkl"))
-    scaler_bundle = joblib.load(fetch_file("standard_scaler.pkl"))
-    summary_bundle = joblib.load(fetch_file("analytics_summary.pkl"))
+    le = safe_joblib_load(fetch_file("label_encoder.pkl"))
+    scaler_bundle = safe_joblib_load(fetch_file("standard_scaler.pkl"))
+    summary_bundle = safe_joblib_load(fetch_file("analytics_summary.pkl"))
 
     try:
-        crew_blueprint = joblib.load(fetch_file("crew_blueprint.pkl"))
+        crew_blueprint = safe_joblib_load(fetch_file("crew_blueprint.pkl"))
     except Exception:
         crew_blueprint = {
             "agents": [
@@ -114,7 +151,7 @@ def load_artifacts():
         }
 
     try:
-        latest_report = joblib.load(fetch_file("latest_agent_report.pkl"))
+        latest_report = safe_joblib_load(fetch_file("latest_agent_report.pkl"))
     except Exception:
         latest_report = ""
 
@@ -181,7 +218,7 @@ try:
 except Exception as err:
     st.error(
         f"Hugging Face Hub (`{REPO_ID}`) üzerinden model dosyaları yüklenemedi. "
-        f"Lütfen `saved_models_crewai/` içindeki dosyaları Hugging Face depo kök dizinine yüklediğinizden emin olun. Hata: {err}"
+        f"Hugging Face `saved_models_crewai/` klasöründeki model dosyaları okunurken sürüm veya bağlantı hatası oluştu. Hata: {err}"
     )
     st.stop()
 
